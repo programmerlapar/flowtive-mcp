@@ -4,6 +4,13 @@ import { z } from "zod"
 import { resolveLabelReferences } from "./label-refs.js"
 import { getDefaultDataDir, isReadOnlyMode } from "./paths.js"
 import { FlowtiveStore } from "./store.js"
+import {
+  createBackup,
+  getDataLockPath,
+  getDefaultMetadataPaths,
+  listBackups,
+  restoreBackup,
+} from "./backup.js"
 
 const storeOptionsFields = {
   dataDir: z.string().optional(),
@@ -14,6 +21,18 @@ const storeOptionsFields = {
 }
 
 const storeOptionsSchema = z.object(storeOptionsFields)
+
+const backupSchema = z.object({
+  dataDir: z.string().optional(),
+  exportFile: z.string().optional(),
+  retentionDays: z.number().int().min(1).max(3650).optional(),
+})
+
+const restoreBackupSchema = z.object({
+  dataDir: z.string().optional(),
+  exportFile: z.string().optional(),
+  backupPath: z.string().min(1),
+})
 
 const getProjectSchema = z.object({
   ...storeOptionsFields,
@@ -30,10 +49,7 @@ const listTasksSchema = z.object({
     .optional()
     .describe("Filter to tasks assigned to a user (user id, username, or full name)"),
   query: z.string().optional().describe("Case-insensitive match on title/description/key"),
-  label: z
-    .string()
-    .optional()
-    .describe("Filter to tasks carrying a label (by label id or name)"),
+  label: z.string().optional().describe("Filter to tasks carrying a label (by label id or name)"),
   limit: z.number().int().min(1).max(200).optional(),
 })
 
@@ -121,10 +137,7 @@ const createTaskInSprintSchema = z.object({
   points: z.number(),
   assigneeName: z.string().optional(),
   assigneeUserIdOrUsername: z.string().optional(),
-  labels: z
-    .array(z.string())
-    .optional()
-    .describe("Label ids or names to attach to the task"),
+  labels: z.array(z.string()).optional().describe("Label ids or names to attach to the task"),
 })
 
 const moveTaskToSprintSchema = z.object({
@@ -152,10 +165,7 @@ const createColumnSchema = z.object({
   ...storeOptionsFields,
   projectIdOrKey: z.string().describe("Project UUID or key to add the column to"),
   title: z.string().min(1).describe("Column display name (e.g. 'Code Review', 'QA')"),
-  status: z
-    .string()
-    .optional()
-    .describe("Status key (auto-generated from title if omitted)"),
+  status: z.string().optional().describe("Status key (auto-generated from title if omitted)"),
   color: z.string().optional().describe("Color identifier for column styling"),
   isDone: z
     .boolean()
@@ -878,6 +888,69 @@ function createServer(): McpServer {
     async (args) => {
       const store = createStore(args)
       return textResult(await store.exportSnapshot())
+    }
+  )
+
+  registerFlowtiveTool(
+    server,
+    "flowtive_create_backup",
+    "Create a verified backup of all Desktop JSON collections and metadata files.",
+    backupSchema,
+    async (args) => {
+      const store = createStore(args)
+      const source = store.getDataSource()
+      if (source.mode === "export-file") {
+        throw new Error(
+          "Cannot create a filesystem backup from export-file mode. Export from Flowtive first."
+        )
+      }
+      return textResult(
+        await createBackup({
+          dataDir: source.path,
+          metadataPaths: getDefaultMetadataPaths(source.path),
+          lockPath: getDataLockPath(source.path),
+          retentionDays: args.retentionDays,
+        })
+      )
+    }
+  )
+
+  registerFlowtiveTool(
+    server,
+    "flowtive_list_backups",
+    "List completed verified Flowtive filesystem backups.",
+    storeOptionsSchema,
+    async (args) => {
+      const store = createStore(args)
+      const source = store.getDataSource()
+      if (source.mode === "export-file") {
+        throw new Error("Cannot list filesystem backups from export-file mode.")
+      }
+      return textResult(await listBackups({ dataDir: source.path }))
+    }
+  )
+
+  registerFlowtiveTool(
+    server,
+    "flowtive_restore_backup",
+    "Restore a completed verified Flowtive backup, creating a pre-restore rollback first.",
+    restoreBackupSchema,
+    async (args) => {
+      const store = createStore(args)
+      const source = store.getDataSource()
+      if (source.mode === "export-file") {
+        throw new Error(
+          "Cannot restore into export-file mode. Use the Flowtive desktop data directory."
+        )
+      }
+      return textResult(
+        await restoreBackup({
+          dataDir: source.path,
+          metadataPaths: getDefaultMetadataPaths(source.path),
+          lockPath: getDataLockPath(source.path),
+          backupPath: args.backupPath,
+        })
+      )
     }
   )
 
