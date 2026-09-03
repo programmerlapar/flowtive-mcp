@@ -21,6 +21,15 @@ import {
   isReadOnlyMode,
   resolveDataSource,
 } from "./paths.js"
+import { getDataLockPath, withFlowtiveDataLock } from "./data-lock.js"
+
+export type FlowtiveWriteLockMode = "internal" | "external"
+
+type FlowtiveStoreOptions = {
+  dataDir?: string
+  exportFile?: string
+  skipWriteLock?: boolean
+}
 
 function parseExportCollection<T>(value: unknown): T[] {
   if (value === null || value === undefined) {
@@ -53,11 +62,13 @@ function parseExportScalar<T>(value: unknown): T | null {
 
 export class FlowtiveStore {
   private readonly source: FlowtiveDataSource
+  private readonly writeLockMode: FlowtiveWriteLockMode
   private exportCache: Partial<Record<FlowtiveCollection, unknown[]>> | null = null
   private exportCompany: unknown | null | undefined = undefined
 
-  constructor(options?: { dataDir?: string; exportFile?: string }) {
+  constructor(options?: FlowtiveStoreOptions) {
     this.source = resolveDataSource(options)
+    this.writeLockMode = options?.skipWriteLock ? "external" : "internal"
   }
 
   getDataSource(): FlowtiveDataSource {
@@ -68,6 +79,10 @@ export class FlowtiveStore {
     return this.source.path
   }
 
+  getWriteLockMode(): FlowtiveWriteLockMode {
+    return this.writeLockMode
+  }
+
   async readCollection<T>(name: FlowtiveCollection): Promise<T[]> {
     if (this.source.mode === "export-file") {
       const cache = await this.loadExportCache()
@@ -76,16 +91,21 @@ export class FlowtiveStore {
 
     const filePath = this.filePath(name)
 
-    try {
-      const raw = await fs.readFile(filePath, "utf8")
-      const parsed = JSON.parse(raw)
-      return Array.isArray(parsed) ? (parsed as T[]) : []
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return []
+    const read = async () => {
+      try {
+        const raw = await fs.readFile(filePath, "utf8")
+        const parsed = JSON.parse(raw)
+        return Array.isArray(parsed) ? (parsed as T[]) : []
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return []
+        }
+        throw error
       }
-      throw error
     }
+    return this.writeLockMode === "external"
+      ? read()
+      : withFlowtiveDataLock(getDataLockPath(this.source.path), read)
   }
 
   async writeCollection<T>(name: FlowtiveCollection, value: T[]): Promise<void> {
@@ -103,8 +123,20 @@ export class FlowtiveStore {
     const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
     const payload = JSON.stringify(value, null, 2)
 
-    await fs.writeFile(tempPath, payload, "utf8")
-    await fs.rename(tempPath, filePath)
+    const write = async () => {
+      try {
+        await fs.writeFile(tempPath, payload, "utf8")
+        await fs.rename(tempPath, filePath)
+      } catch (error) {
+        await fs.rm(tempPath, { force: true })
+        throw error
+      }
+    }
+    if (this.writeLockMode === "external") {
+      await write()
+    } else {
+      await withFlowtiveDataLock(getDataLockPath(this.source.path), write)
+    }
   }
 
   async listProjects(): Promise<Project[]> {
@@ -757,15 +789,20 @@ export class FlowtiveStore {
 
     const filePath = this.filePath(name)
 
-    try {
-      const raw = await fs.readFile(filePath, "utf8")
-      return JSON.parse(raw)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return null
+    const read = async () => {
+      try {
+        const raw = await fs.readFile(filePath, "utf8")
+        return JSON.parse(raw)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return null
+        }
+        throw error
       }
-      throw error
     }
+    return this.writeLockMode === "external"
+      ? read()
+      : withFlowtiveDataLock(getDataLockPath(this.source.path), read)
   }
 
   private filePath(name: FlowtiveCollection): string {
