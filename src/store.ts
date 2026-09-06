@@ -21,7 +21,7 @@ import {
   isReadOnlyMode,
   resolveDataSource,
 } from "./paths.js"
-import { getDataLockPath, withFlowtiveDataLock } from "./data-lock.js"
+import { getDataLockPath, withFlowtiveDataLock } from "./backup.js"
 
 export type FlowtiveWriteLockMode = "internal" | "external"
 
@@ -219,14 +219,14 @@ export class FlowtiveStore {
     return newLabel
   }
 
-  async deleteLabel(labelIdOrName: string): Promise<{ deleted: boolean; removedFromTasks: number }> {
+  async deleteLabel(
+    labelIdOrName: string
+  ): Promise<{ deleted: boolean; removedFromTasks: number }> {
     const [labels, tasks] = await Promise.all([
       this.readCollection<Label>("labels"),
       this.listTasks(),
     ])
-    const match = labels.find(
-      (label) => label.id === labelIdOrName || label.name === labelIdOrName
-    )
+    const match = labels.find((label) => label.id === labelIdOrName || label.name === labelIdOrName)
     if (!match) {
       throw new Error(`Label not found: ${labelIdOrName}`)
     }
@@ -317,12 +317,13 @@ export class FlowtiveStore {
     const projectColumns = columns
       .filter((column) => column.projectId === project.id)
       .sort((a, b) => a.order - b.order)
-    const baseStatus = (input.status?.trim() || title)
-      .toLowerCase()
-      .replace(/[^a-z0-9\s-]/g, "")
-      .replace(/\s+/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "") || `column-${projectColumns.length + 1}`
+    const baseStatus =
+      (input.status?.trim() || title)
+        .toLowerCase()
+        .replace(/[^a-z0-9\s-]/g, "")
+        .replace(/\s+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "") || `column-${projectColumns.length + 1}`
 
     let status = baseStatus
     let statusCounter = 1
@@ -351,9 +352,7 @@ export class FlowtiveStore {
     // Enforce one "done" column per board: creating a done column clears others in the same project
     const nextColumns = newColumn.isDone
       ? columns.map((column) =>
-          column.projectId === project.id && column.isDone
-            ? { ...column, isDone: false }
-            : column
+          column.projectId === project.id && column.isDone ? { ...column, isDone: false } : column
         )
       : columns
 
@@ -416,10 +415,7 @@ export class FlowtiveStore {
       .filter((column) => column.projectId === project.id)
       .sort((a, b) => a.order - b.order)
 
-    const status =
-      input.status ||
-      projectColumns[0]?.status ||
-      "todo"
+    const status = input.status || projectColumns[0]?.status || "todo"
 
     const tasksInColumn = tasks.filter(
       (task) => task.projectId === project.id && task.status === status
@@ -615,7 +611,9 @@ export class FlowtiveStore {
       throw new Error(`Project key already exists: ${projectKey}`)
     }
 
-    const leadUser = input.leadUserId ? users.find((user) => user.id === input.leadUserId) : undefined
+    const leadUser = input.leadUserId
+      ? users.find((user) => user.id === input.leadUserId)
+      : undefined
     const now = new Date().toISOString()
     const projectId = randomUUID()
 
@@ -732,10 +730,7 @@ export class FlowtiveStore {
     return assignment
   }
 
-  async assignTaskToUser(input: {
-    taskIdOrKey: string
-    userIdOrUsername: string
-  }): Promise<Task> {
+  async assignTaskToUser(input: { taskIdOrKey: string; userIdOrUsername: string }): Promise<Task> {
     const user = await this.getUser(input.userIdOrUsername)
     if (!user) {
       throw new Error(`User not found: ${input.userIdOrUsername}`)
@@ -752,17 +747,31 @@ export class FlowtiveStore {
   }
 
   async exportSnapshot(): Promise<Record<string, unknown>> {
-    const [tasks, sprints, columns, projects, users, projectUsers, labels, company] =
-      await Promise.all([
-        this.readCollection("tasks"),
-        this.readCollection("sprints"),
-        this.readCollection("columns"),
-        this.readCollection("projects"),
-        this.readCollection("users"),
-        this.readCollection("projectUsers"),
-        this.readCollection("labels"),
-        this.readScalar("company"),
-      ])
+    const [
+      tasks,
+      sprints,
+      columns,
+      projects,
+      users,
+      projectUsers,
+      labels,
+      sprintHistory,
+      taskMovementHistory,
+      syncTombstones,
+      company,
+    ] = await Promise.all([
+      this.readCollection("tasks"),
+      this.readCollection("sprints"),
+      this.readCollection("columns"),
+      this.readCollection("projects"),
+      this.readCollection("users"),
+      this.readCollection("projectUsers"),
+      this.readCollection("labels"),
+      this.readCollection("sprintHistory"),
+      this.readCollection("taskMovementHistory"),
+      this.readCollection("syncTombstones"),
+      this.readScalar("company"),
+    ])
 
     return {
       tasks,
@@ -772,6 +781,9 @@ export class FlowtiveStore {
       users,
       projectUsers,
       labels,
+      sprintHistory,
+      taskMovementHistory,
+      syncTombstones,
       company,
       exportedAt: new Date().toISOString(),
       version: "1.0.0",
@@ -825,7 +837,9 @@ export class FlowtiveStore {
       users: parseExportCollection(parsed.users),
       projectUsers: parseExportCollection(parsed.projectUsers),
       sprintHistory: parseExportCollection(parsed.sprintHistory),
+      taskMovementHistory: parseExportCollection(parsed.taskMovementHistory),
       labels: parseExportCollection(parsed.labels),
+      syncTombstones: parseExportCollection(parsed.syncTombstones),
     }
     this.exportCompany = parseExportScalar(parsed.company)
 

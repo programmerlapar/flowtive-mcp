@@ -15,7 +15,7 @@ export interface Task {
     avatar: string
     avatarType?: string
   }
-order?: number
+  order?: number
   sprintId?: string
   projectId?: string
   /** IDs of labels/tags attached to this task (see Label) */
@@ -142,4 +142,4 @@ export type FlowtiveCollection =
   | "company"
   | "sprintHistory"
   | "taskMovementHistory"
-  | "labels"
+  | "syncTombstones"
