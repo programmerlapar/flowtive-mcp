@@ -58,6 +58,7 @@ export interface BackupOptions {
   now?: () => Date
   fs?: BackupFileSystem
   copyFile?: (source: string, destination: string) => Promise<void>
+  prune?: boolean
 }
 
 export interface RestoreOptions extends Omit<BackupOptions, "copyFile"> {
@@ -207,6 +208,7 @@ export async function withFlowtiveDataLock<T>(
   const retryMs = options.retryMs ?? LOCK_RETRY_MS
   const startedAt = Date.now()
   const ownerPath = path.join(lockPath, "owner.json")
+  const token = randomUUID()
 
   await io.mkdir(path.dirname(lockPath), { recursive: true })
 
@@ -215,7 +217,7 @@ export async function withFlowtiveDataLock<T>(
       await io.mkdir(lockPath)
       await io.writeFile(
         ownerPath,
-        JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() }),
+        JSON.stringify({ pid: process.pid, token, acquiredAt: new Date().toISOString() }),
         "utf8"
       )
       break
@@ -245,7 +247,7 @@ export async function withFlowtiveDataLock<T>(
     io
       .writeFile(
         ownerPath,
-        JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() }),
+        JSON.stringify({ pid: process.pid, token, acquiredAt: new Date().toISOString() }),
         "utf8"
       )
       .catch(() => undefined)
@@ -255,7 +257,14 @@ export async function withFlowtiveDataLock<T>(
     return await callback()
   } finally {
     clearInterval(heartbeat)
-    await io.rm(lockPath, { recursive: true, force: true })
+    try {
+      const owner = JSON.parse(await io.readFile(ownerPath, "utf8")) as { token?: string }
+      if (owner.token === token) {
+        await io.rm(lockPath, { recursive: true, force: true })
+      }
+    } catch {
+      // Another owner may have replaced or already removed this lock.
+    }
   }
 }
 
@@ -401,7 +410,9 @@ async function createBackupUnlocked(options: BackupOptions): Promise<BackupResul
     )
     await io.rename(tempPath, finalPath)
     await writeAtomically(io, path.join(finalPath, COMPLETE_MARKER_NAME), Buffer.from("complete\n"))
-    await pruneBackupsUnlocked({ ...options, backupRoot, retentionDays: options.retentionDays })
+    if (options.prune !== false) {
+      await pruneBackupsUnlocked({ ...options, backupRoot, retentionDays: options.retentionDays })
+    }
     return { path: finalPath, manifest }
   } catch (error) {
     await io.rm(tempPath, { recursive: true, force: true })
@@ -571,7 +582,12 @@ export async function restoreBackup(options: RestoreOptions): Promise<{ rollback
       }
 
       const manifest = await readVerifiedManifest(io, options.backupPath)
-      const rollback = await createBackupUnlocked({ ...options, backupRoot, now: options.now })
+      const rollback = await createBackupUnlocked({
+        ...options,
+        backupRoot,
+        now: options.now,
+        prune: false,
+      })
       const currentFiles = await getSourceFiles(io, options)
       const manifestSources = new Set(manifest.files.map((file) => path.resolve(file.sourcePath)))
 
