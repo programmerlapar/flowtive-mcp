@@ -7,11 +7,8 @@ export const COMPLETE_MARKER_NAME = ".complete"
 export const BACKUP_SETTINGS_FILE = "backup-settings.json"
 export const DATA_LOCK_NAME = ".flowtive-data.lock"
 
-export type BackupSchedule = "daily" | "nightly"
-
 export interface BackupSettings {
   enabled: boolean
-  schedule: BackupSchedule
   hour: number
   minute: number
   retentionDays: number
@@ -19,7 +16,6 @@ export interface BackupSettings {
 
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   enabled: true,
-  schedule: "nightly",
   hour: 2,
   minute: 0,
   retentionDays: 30,
@@ -92,10 +88,6 @@ export function normalizeBackupSettings(
   input: Partial<BackupSettings> | null | undefined
 ): BackupSettings {
   const candidate = input || {}
-  const schedule =
-    candidate.schedule === "daily" || candidate.schedule === "nightly"
-      ? candidate.schedule
-      : DEFAULT_BACKUP_SETTINGS.schedule
   const hourCandidate = candidate.hour
   const hour =
     typeof hourCandidate === "number" &&
@@ -123,7 +115,6 @@ export function normalizeBackupSettings(
 
   return {
     enabled: candidate.enabled !== false,
-    schedule,
     hour,
     minute,
     retentionDays,
