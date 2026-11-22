@@ -25,6 +25,8 @@ import { getDataLockPath, withFlowtiveDataLock } from "./backup.js"
 
 export type FlowtiveWriteLockMode = "internal" | "external"
 
+const MOVEMENT_HISTORY_LIMIT = 50
+
 type FlowtiveStoreOptions = {
   dataDir?: string
   exportFile?: string
@@ -515,6 +517,10 @@ export class FlowtiveStore {
     const nextTasks = tasks.map((task) => (task.id === existing.id ? updated : task))
     await this.writeCollection("tasks", nextTasks)
 
+    if (existing.status !== updated.status) {
+      await this.recordTaskMovement(existing.id, existing.status, updated.status, now)
+    }
+
     const sprintIds = new Set([previousSprintId, updated.sprintId].filter(Boolean) as string[])
     await Promise.all([...sprintIds].map((sprintId) => this.refreshSprintCounts(sprintId)))
 
@@ -819,6 +825,26 @@ export class FlowtiveStore {
 
   private filePath(name: FlowtiveCollection): string {
     return path.join(this.source.path, `${name}.json`)
+  }
+
+  private async recordTaskMovement(
+    taskId: string,
+    sourceStatus: string,
+    destinationStatus: string,
+    timestamp: string
+  ): Promise<void> {
+    const history = await this.readCollection<TaskMovementHistoryEntry>("taskMovementHistory")
+    const entry: TaskMovementHistoryEntry = {
+      taskId,
+      sourceStatus,
+      destinationStatus,
+      timestamp,
+    }
+
+    await this.writeCollection(
+      "taskMovementHistory",
+      [entry, ...history].slice(0, MOVEMENT_HISTORY_LIMIT)
+    )
   }
 
   private async loadExportCache(): Promise<Partial<Record<FlowtiveCollection, unknown[]>>> {
