@@ -1,57 +1,72 @@
-# flowtive-mcp
+# Flowtive MCP Server
 
-Stdio MCP server for Flowtive’s local JSON data. Works with OpenClaw, Claude Desktop, Cursor, and other MCP clients.
+Connect AI assistants to your Flowtive projects and tasks with the **Model Context Protocol (MCP)**. This local, stdio-based MCP server reads Flowtive's JSON data and exposes project-management tools for listing, creating, updating, assigning, and organizing work.
 
-## Tools
+Use it with the [Flowtive Windows app](https://apps.microsoft.com/detail/9p7bxjkc2fr4?ocid=webpdpshare) or other supported Flowtive data sources, from MCP clients such as OpenClaw, Claude Desktop, and Cursor.
 
-| Tool | Purpose |
-|---|---|
-| `flowtive_resolve_data_dir` | Resolve data source and read-only state |
-| `flowtive_list_projects` / `flowtive_get_project` | Read projects |
-| `flowtive_list_tasks` / `flowtive_get_task` | Read tasks |
-| `flowtive_create_task` / `flowtive_update_task` / `flowtive_delete_task` | Create, edit, or permanently delete tasks |
-| `flowtive_list_task_comments` / `flowtive_get_task_comment` | List or read comments on a task |
-| `flowtive_move_task` | Change task column/status |
-| `flowtive_list_columns` / `flowtive_create_column` | Read or add board columns |
-| `flowtive_list_sprints` | Read sprints |
-| `flowtive_list_users` / `flowtive_create_user` | Read or add users |
-| `flowtive_create_project` | Create a project and default columns |
-| `flowtive_list_project_users` / `flowtive_assign_user_to_project` | Manage membership |
-| `flowtive_assign_task` | Assign a task |
-| `flowtive_list_labels` / `flowtive_get_label` | Read labels/tags |
-| `flowtive_create_label` / `flowtive_delete_label` | Create or delete labels |
-| `flowtive_assign_labels_to_task` | Set a task's labels |
-| `flowtive_export_snapshot` | Export all local data |
+> **Status:** This repository is currently private; a public release is planned. The server runs locally and accesses Flowtive data files on the same machine. It does not provide a hosted API or sync data to a remote service.
 
-`flowtive_create_project` accepts `type: "simple-todo"` or `"sprint-based"`; the default is `simple-todo`. New projects start with To Do, In Progress, and Done columns. `flowtive_create_column` generates a unique status when `status` is omitted.
+## What you can do
 
-`flowtive_update_task` accepts any non-empty subset of `title`, `description`, `status`, `type`, `priority`, `points`, and `sprintId`; omitted fields are not changed. `flowtive_delete_task` is permanent and is disabled in read-only or export-file mode, like every MCP write. The description may be used to update the `=== AOKIJI LEASE ===` block stored in a task's description.
+- Browse Flowtive projects, tasks, sprints, users, labels, and board columns.
+- Create projects, tasks, users, labels, and board columns.
+- Update, move, assign, and label tasks; manage project membership.
+- Read task comments and export a local data snapshot.
+- Create, list, and restore local backups.
+- Use read-only mode or an exported JSON file for safer, non-mutating access.
 
-Labels/tags follow the same scoping rules as the app: `flowtive_list_labels` returns global labels plus project-scoped labels when `projectIdOrKey` is given; `flowtive_create_label` reuses an existing label with the same name/scope. `flowtive_create_task` and `flowtive_update_task` accept a `labels` array of label ids or names that are resolved before being stored on the task.
+The server exposes individual MCP tools for these operations, including `flowtive_list_projects`, `flowtive_list_tasks`, `flowtive_create_task`, `flowtive_update_task`, `flowtive_move_task`, and `flowtive_export_snapshot`.
 
-## Build
+## Requirements
+
+- Node.js 18 or later.
+- Yarn Classic 1.22.22.
+- The Flowtive desktop app installed and opened at least once, or a Flowtive export JSON file.
+- An MCP-compatible client configured to launch a local stdio server.
+
+### Flowtive for Windows
+
+Install [Flowtive from the Microsoft Store](https://apps.microsoft.com/detail/9p7bxjkc2fr4?ocid=webpdpshare), then open the app so its local data directory is created. On Windows, the server looks for data under:
+
+```text
+%APPDATA%\Flowtive\data
+```
+
+If your data is in a different location, set `FLOWTIVE_DATA_DIR` to the directory containing the Flowtive JSON data files. The server also supports the default Flowtive data locations on macOS and Linux.
+
+## Install and build
+
+Clone this repository and build the server:
 
 ```bash
+git clone https://github.com/programmerlapar/flowtive-mcp.git
 cd flowtive-mcp
-yarn install
+yarn install --frozen-lockfile
 yarn build
 ```
 
-If the repository root is treated as a Yarn workspace, run the package compiler directly or use the package’s own Yarn version.
+The compiled entry point is `dist/index.js`. Keep the path to that file handy for your MCP client configuration.
 
-## Data source
+## Configure an MCP client
 
-Desktop users read/write the default Flowtive data directory. Override it with:
+Add a local stdio server entry to the MCP client's configuration. Replace `/absolute/path/to/flowtive-mcp` with the path where you cloned this repository.
 
-- `FLOWTIVE_DATA_DIR=/path/to/data`
-- `FLOWTIVE_EXPORT_FILE=/path/to/export.json` for extension exports
-- `FLOWTIVE_MCP_READONLY=true` to block writes
+```json
+{
+  "mcpServers": {
+    "flowtive": {
+      "command": "node",
+      "args": ["/absolute/path/to/flowtive-mcp/dist/index.js"]
+    }
+  }
+}
+```
 
-Export-file mode is always read-only and must be re-exported to refresh data.
+On Windows, use an absolute path such as `C:\\Users\\you\\tools\\flowtive-mcp\\dist\\index.js` in the `args` array. MCP client configuration locations vary; follow your client's instructions for adding a local stdio server.
 
-## OpenClaw
+### OpenClaw
 
-Configure the built server, then reload it:
+For OpenClaw, configure the server under `mcp.servers`:
 
 ```json5
 {
@@ -59,16 +74,52 @@ Configure the built server, then reload it:
     servers: {
       flowtive: {
         command: "node",
-        args: ["/path/to/flowtive-mcp/dist/index.js"]
+        args: ["/absolute/path/to/flowtive-mcp/dist/index.js"]
       }
     }
   }
 }
 ```
 
+Then reload and check the connection:
+
 ```bash
 openclaw mcp reload
 openclaw mcp probe flowtive
 ```
 
-OpenClaw recognizes the MCP tools after reload. The companion skills are separate; install them from [openclaw-skills](../openclaw-skills/README.md).
+## Data sources and environment variables
+
+By default, Flowtive MCP uses the local Flowtive desktop data directory. You can override the data source with:
+
+| Variable | Purpose |
+|---|---|
+| `FLOWTIVE_DATA_DIR` | Use a specific Flowtive data directory. |
+| `FLOWTIVE_EXPORT_FILE` | Read a Flowtive export JSON file. Export-file mode is always read-only. |
+| `FLOWTIVE_MCP_READONLY=true` | Disable write operations when using a data directory. The value `1` also enables read-only mode. |
+
+Example for PowerShell:
+
+```powershell
+$env:FLOWTIVE_DATA_DIR = "$env:APPDATA\Flowtive\data"
+$env:FLOWTIVE_MCP_READONLY = "true"
+node .\dist\index.js
+```
+
+Example for macOS/Linux shells:
+
+```bash
+FLOWTIVE_MCP_READONLY=true node ./dist/index.js
+```
+
+When using an export file, re-export from Flowtive to refresh the server's view of the data. Writes are not available in export-file mode.
+
+## Data access and safety
+
+Flowtive MCP is a local process: it reads and may modify the Flowtive JSON files available to the account running it. Configure it only in an MCP client you trust. The server does not add a separate authentication layer; operating-system file permissions control access to the data directory.
+
+Write tools can create and change projects, tasks, users, labels, and board columns. Task deletion is permanent. Use `FLOWTIVE_MCP_READONLY=true` to disable writes, or point `FLOWTIVE_EXPORT_FILE` at an export to use read-only snapshot data.
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
