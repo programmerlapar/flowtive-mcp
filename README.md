@@ -29,7 +29,7 @@ the task and project are fictional.
 
 ## Requirements
 
-- Node.js 18 or later.
+- Node.js 20 or later. For a supported release, use Node.js 22 or 24.
 - Yarn Classic 1.22.22 for a source checkout.
 - The Flowtive desktop app installed and opened at least once, a Flowtive export JSON file, **or demo mode**.
 - An MCP-compatible client configured to launch a local stdio server.

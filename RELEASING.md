@@ -2,7 +2,7 @@
 
 Releases are manual. CI does not publish packages, create tags, or require an npm token.
 
-1. On a clean checkout, install Node.js 18 or later and Yarn Classic 1.22.22. Run
+1. On a clean checkout, install Node.js 20 or later and Yarn Classic 1.22.22. Run
    `yarn install --frozen-lockfile --ignore-scripts`, `npm test`,
    `yarn audit --level high`, and `npm pack --dry-run`. Review the packaged files,
    the dependency audit, and the [CI results](https://github.com/programmerlapar/flowtive-mcp/actions) before proceeding.
