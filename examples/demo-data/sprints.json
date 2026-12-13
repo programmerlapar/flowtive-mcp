@@ -1,0 +1,6 @@
+[
+  {
+    "id": "demo-sprint", "name": "Launch sprint", "projectId": "demo-project", "status": "active",
+    "startDate": "2026-01-01", "endDate": "2026-01-14", "totalTasks": 2, "completedTasks": 0
+  }
+]

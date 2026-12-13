@@ -2,14 +2,24 @@
   "name": "@flowtive/mcp",
   "version": "0.1.0",
   "description": "MCP server for Flowtive local project data (OpenClaw, Claude Desktop, Cursor, etc.)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/programmerlapar/flowtive-mcp.git"
+  },
+  "homepage": "https://github.com/programmerlapar/flowtive-mcp#readme",
+  "bugs": "https://github.com/programmerlapar/flowtive-mcp/issues",
+  "keywords": ["mcp", "model-context-protocol", "flowtive", "task-management", "project-management", "ai-assistant", "local-first"],
   "type": "module",
+  "packageManager": "yarn@1.22.22",
   "bin": {
     "flowtive-mcp": "./dist/index.js"
   },
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "npm run build && node --test",
+    "prepare": "npm run build"
   },
   "engines": {
     "node": ">=18"
@@ -23,7 +33,10 @@
     "typescript": "^5.8.2"
   },
   "files": [
-    "dist"
+    "dist",
+    "examples/demo-data",
+    "docs/images/openclaw-demo.png",
+    "RELEASING.md"
   ],
   "license": "MIT"
 }
