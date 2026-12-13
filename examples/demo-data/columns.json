@@ -1,0 +1,5 @@
+[
+  { "id": "demo-todo", "key": "DEMO-COL-1", "projectId": "demo-project", "title": "To Do", "status": "todo", "order": 0 },
+  { "id": "demo-progress", "key": "DEMO-COL-2", "projectId": "demo-project", "title": "In Progress", "status": "in-progress", "order": 1 },
+  { "id": "demo-done", "key": "DEMO-COL-3", "projectId": "demo-project", "title": "Done", "status": "done", "order": 2, "isDone": true }
+]

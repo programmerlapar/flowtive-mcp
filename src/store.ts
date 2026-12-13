@@ -27,6 +27,22 @@ export type FlowtiveWriteLockMode = "internal" | "external"
 
 const MOVEMENT_HISTORY_LIMIT = 50
 
+function validateTaskStatus(projectId: string | undefined, status: string, columns: Column[]): void {
+  if (!projectId) {
+    throw new Error("Cannot change task status: the task has no project.")
+  }
+  const projectColumns = columns
+    .filter((column) => column.projectId === projectId)
+    .sort((a, b) => a.order - b.order)
+  if (projectColumns.length === 0) {
+    throw new Error("Cannot set task status: this project has no board columns. Create a column first.")
+  }
+  if (!projectColumns.some((column) => column.status === status)) {
+    const statuses = projectColumns.map((column) => column.status).join(", ")
+    throw new Error(`Invalid task status "${status}". Valid status keys for this project: ${statuses}. Use flowtive_list_columns to inspect the board.`)
+  }
+}
+
 type FlowtiveStoreOptions = {
   dataDir?: string
   exportFile?: string
@@ -83,6 +99,12 @@ export class FlowtiveStore {
 
   getWriteLockMode(): FlowtiveWriteLockMode {
     return this.writeLockMode
+  }
+
+  private async withInternalDataLock<T>(callback: (store: FlowtiveStore) => Promise<T>): Promise<T> {
+    return withFlowtiveDataLock(getDataLockPath(this.source.path), () =>
+      callback(new FlowtiveStore({ dataDir: this.source.path, skipWriteLock: true }))
+    )
   }
 
   async readCollection<T>(name: FlowtiveCollection): Promise<T[]> {
@@ -182,6 +204,10 @@ export class FlowtiveStore {
     color?: LabelColor
     projectIdOrKey?: string
   }): Promise<Label> {
+    if (this.source.mode === "directory" && this.writeLockMode === "internal") {
+      return this.withInternalDataLock((store) => store.createLabel(input))
+    }
+
     const [labels, project, allLabels] = await Promise.all([
       this.listLabels(),
       input.projectIdOrKey ? this.getProject(input.projectIdOrKey) : undefined,
@@ -224,6 +250,10 @@ export class FlowtiveStore {
   async deleteLabel(
     labelIdOrName: string
   ): Promise<{ deleted: boolean; removedFromTasks: number }> {
+    if (this.source.mode === "directory" && this.writeLockMode === "internal") {
+      return this.withInternalDataLock((store) => store.deleteLabel(labelIdOrName))
+    }
+
     const [labels, tasks] = await Promise.all([
       this.readCollection<Label>("labels"),
       this.listTasks(),
@@ -302,6 +332,10 @@ export class FlowtiveStore {
     color?: string
     isDone?: boolean
   }): Promise<Column> {
+    if (this.source.mode === "directory" && this.writeLockMode === "internal") {
+      return this.withInternalDataLock((store) => store.createColumn(input))
+    }
+
     const [project, columns] = await Promise.all([
       this.getProject(input.projectIdOrKey),
       this.listColumns(),
@@ -403,6 +437,10 @@ export class FlowtiveStore {
     assigneeUserId?: string
     labels?: string[]
   }): Promise<Task> {
+    if (this.source.mode === "directory" && this.writeLockMode === "internal") {
+      return this.withInternalDataLock((store) => store.createTask(input))
+    }
+
     const [project, tasks, columns] = await Promise.all([
       this.getProject(input.projectId),
       this.listTasks(),
@@ -417,7 +455,12 @@ export class FlowtiveStore {
       .filter((column) => column.projectId === project.id)
       .sort((a, b) => a.order - b.order)
 
-    const status = input.status || projectColumns[0]?.status || "todo"
+    const status = input.status ?? projectColumns[0]?.status
+    if (status === undefined) {
+      throw new Error("Cannot create task: this project has no board columns. Create a column first.")
+    }
+    validateTaskStatus(project.id, status, columns)
+    await this.validateTaskLabelIds(input.labels)
 
     const tasksInColumn = tasks.filter(
       (task) => task.projectId === project.id && task.status === status
@@ -492,6 +535,10 @@ export class FlowtiveStore {
       >
     >
   ): Promise<Task> {
+    if (this.source.mode === "directory" && this.writeLockMode === "internal") {
+      return this.withInternalDataLock((store) => store.updateTask(taskIdOrKey, patch))
+    }
+
     const tasks = await this.listTasks()
     const existing = tasks.find(
       (task) => task.id === taskIdOrKey || task.key?.toLowerCase() === taskIdOrKey.toLowerCase()
@@ -500,6 +547,11 @@ export class FlowtiveStore {
     if (!existing) {
       throw new Error(`Task not found: ${taskIdOrKey}`)
     }
+
+    if (patch.status !== undefined) {
+      validateTaskStatus(existing.projectId, patch.status, await this.listColumns())
+    }
+    await this.validateTaskLabelIds(patch.labels)
 
     const previousSprintId = existing.sprintId
     const now = new Date().toISOString()
@@ -522,12 +574,18 @@ export class FlowtiveStore {
     }
 
     const sprintIds = new Set([previousSprintId, updated.sprintId].filter(Boolean) as string[])
-    await Promise.all([...sprintIds].map((sprintId) => this.refreshSprintCounts(sprintId)))
+    for (const sprintId of sprintIds) {
+      await this.refreshSprintCounts(sprintId)
+    }
 
     return updated
   }
 
   async deleteTask(taskIdOrKey: string): Promise<void> {
+    if (this.source.mode === "directory" && this.writeLockMode === "internal") {
+      return this.withInternalDataLock((store) => store.deleteTask(taskIdOrKey))
+    }
+
     const tasks = await this.listTasks()
     const existing = tasks.find(
       (task) => task.id === taskIdOrKey || task.key?.toLowerCase() === taskIdOrKey.toLowerCase()
@@ -602,6 +660,10 @@ export class FlowtiveStore {
     leadUserId?: string
     leadName?: string
   }): Promise<Project> {
+    if (this.source.mode === "directory" && this.writeLockMode === "internal") {
+      return this.withInternalDataLock((store) => store.createProject(input))
+    }
+
     const [projects, columns, users] = await Promise.all([
       this.listProjects(),
       this.listColumns(),
@@ -825,6 +887,16 @@ export class FlowtiveStore {
 
   private filePath(name: FlowtiveCollection): string {
     return path.join(this.source.path, `${name}.json`)
+  }
+
+  private async validateTaskLabelIds(labelIds: string[] | undefined): Promise<void> {
+    if (!labelIds?.length) return
+    const labels = await this.readCollection<Label>("labels")
+    const availableIds = new Set(labels.map((label) => label.id))
+    const missing = labelIds.find((id) => !availableIds.has(id))
+    if (missing !== undefined) {
+      throw new Error(`Label not found: ${missing}`)
+    }
   }
 
   private async recordTaskMovement(

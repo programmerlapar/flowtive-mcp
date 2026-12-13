@@ -1,0 +1,12 @@
+[
+  {
+    "id": "demo-project",
+    "name": "Launch planning",
+    "key": "DEMO",
+    "description": "A fictional project for trying Flowtive MCP.",
+    "createdAt": "2026-01-01T09:00:00.000Z",
+    "updatedAt": "2026-01-01T09:00:00.000Z",
+    "lead": { "name": "Demo teammate", "avatar": "" },
+    "type": "sprint-based"
+  }
+]

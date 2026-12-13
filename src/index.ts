@@ -1,3 +1,8 @@
+#!/usr/bin/env node
+import fs from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod"
@@ -86,7 +91,7 @@ const createTaskSchema = z.object({
   projectIdOrKey: z.string().trim().min(1).max(200),
   title: z.string().trim().min(1).max(500),
   description: z.string().max(50_000).optional(),
-  status: z.string().trim().min(1).max(200),
+  status: z.string().trim().min(1).max(200).describe("Exact status key from flowtive_list_columns for this project"),
   type: taskTypeSchema,
   priority: taskPrioritySchema,
   points: z.number().finite().min(0),
@@ -104,7 +109,7 @@ const updateTaskSchema = z.object({
   taskIdOrKey: z.string().trim().min(1).max(200),
   title: z.string().trim().min(1).max(500).optional(),
   description: z.string().max(50_000).optional(),
-  status: z.string().trim().min(1).max(200).optional(),
+  status: z.string().trim().min(1).max(200).optional().describe("Exact status key from the task's project columns"),
   type: taskTypeSchema.optional(),
   priority: taskPrioritySchema.optional(),
   points: z.number().finite().min(0).optional(),
@@ -123,7 +128,7 @@ const deleteTaskSchema = z.object({
 const moveTaskSchema = z.object({
   ...storeOptionsFields,
   taskIdOrKey: z.string(),
-  status: z.string().describe("Target column status key"),
+  status: z.string().trim().min(1).max(200).describe("Exact status key from the task's project columns"),
 })
 
 const createTaskInSprintSchema = z.object({
@@ -131,7 +136,7 @@ const createTaskInSprintSchema = z.object({
   projectIdOrKey: z.string(),
   title: z.string().min(1),
   description: z.string().optional(),
-  status: z.string().min(1),
+  status: z.string().trim().min(1).max(200).describe("Exact status key from flowtive_list_columns for this project"),
   type: taskTypeSchema,
   priority: taskPrioritySchema,
   points: z.number(),
@@ -897,6 +902,9 @@ function createServer(): McpServer {
     "Create a verified backup of all Desktop JSON collections and metadata files.",
     backupSchema,
     async (args) => {
+      if (isReadOnlyMode()) {
+        throw new Error("Flowtive MCP is running in read-only mode (FLOWTIVE_MCP_READONLY=true)")
+      }
       const store = createStore(args)
       const source = store.getDataSource()
       if (source.mode === "export-file") {
@@ -936,6 +944,9 @@ function createServer(): McpServer {
     "Restore a completed verified Flowtive backup, creating a pre-restore rollback first.",
     restoreBackupSchema,
     async (args) => {
+      if (isReadOnlyMode()) {
+        throw new Error("Flowtive MCP is running in read-only mode (FLOWTIVE_MCP_READONLY=true)")
+      }
       const store = createStore(args)
       const source = store.getDataSource()
       if (source.mode === "export-file") {
@@ -958,6 +969,15 @@ function createServer(): McpServer {
 }
 
 async function main() {
+  if (process.argv.includes("--demo")) {
+    const demoRoot = await fs.mkdtemp(path.join(os.tmpdir(), "flowtive-mcp-demo-"))
+    const dataDir = path.join(demoRoot, "data")
+    const bundledData = fileURLToPath(new URL("../examples/demo-data/", import.meta.url))
+    await fs.cp(bundledData, dataDir, { recursive: true, errorOnExist: true, force: false })
+    process.env.FLOWTIVE_DATA_DIR = dataDir
+    delete process.env.FLOWTIVE_EXPORT_FILE
+    console.error(`[flowtive-mcp] Demo data: ${dataDir}`)
+  }
   const server = createServer()
   const transport = new StdioServerTransport()
   await server.connect(transport)

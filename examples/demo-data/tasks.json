@@ -1,0 +1,16 @@
+[
+  {
+    "id": "demo-task-1", "key": "DEMO-1", "projectId": "demo-project", "sprintId": "demo-sprint",
+    "title": "Prepare the launch checklist", "description": "List the steps needed for a smooth launch.",
+    "status": "todo", "type": "task", "priority": "high", "points": 2,
+    "assignee": { "name": "Demo teammate", "avatar": "" }, "order": 0,
+    "createdAt": "2026-01-01T09:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"
+  },
+  {
+    "id": "demo-task-2", "key": "DEMO-2", "projectId": "demo-project", "sprintId": "demo-sprint",
+    "title": "Draft the announcement", "description": "Write a short update for the team.",
+    "status": "in-progress", "type": "task", "priority": "medium", "points": 1,
+    "assignee": { "name": "Demo teammate", "avatar": "" }, "order": 0,
+    "createdAt": "2026-01-01T09:00:00.000Z", "updatedAt": "2026-01-01T09:00:00.000Z"
+  }
+]
